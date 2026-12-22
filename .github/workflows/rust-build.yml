@@ -1,0 +1,65 @@
+name: Rust build and test
+
+on:
+  push:
+    branches: [main, "chore/build-test-artifacts"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        run: rustup update stable --no-self-update
+      - name: Resolve dependencies for this run
+        run: |
+          rustc +stable --version --verbose
+          cargo +stable --version
+          cargo +stable generate-lockfile
+      - name: Check the workspace (including examples, tests and benches)
+        run: cargo +stable check --workspace --all-targets --locked
+      - name: Run unit and integration tests
+        run: cargo +stable test --workspace --lib --tests --locked
+      - name: Build the release BOINK demo
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: cargo +stable build --release --locked -p lemma --example boink_demo
+      - name: Prepare Linux x86-64 research-demo artifact
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          mkdir -p dist/lemma-demo
+          cp target/release/examples/boink_demo dist/lemma-demo/
+          # ONNX Runtime may supply runtime shared objects alongside the output.
+          find target/release/examples target/release -maxdepth 1 -name '*.so*' -exec cp -L -- {} dist/lemma-demo/ \;
+          cp Cargo.lock LICENSE dist/lemma-demo/
+          rustc +stable --version --verbose > dist/lemma-demo/build-info.txt
+          printf 'Commit: %s\nPlatform: Linux x86_64 (Ubuntu 24.04)\nTarget: boink_demo example, not a supported production CLI\n' "$GITHUB_SHA" >> dist/lemma-demo/build-info.txt
+          (
+            cd dist/lemma-demo
+            LD_LIBRARY_PATH="$PWD:${LD_LIBRARY_PATH:-}" ldd ./boink_demo | tee dependencies.txt
+            if grep -q 'not found' dependencies.txt; then
+              echo 'Missing runtime shared libraries'; exit 1
+            fi
+            # A process-start smoke test, not a claim of mathematical correctness.
+            LD_LIBRARY_PATH="$PWD:${LD_LIBRARY_PATH:-}" timeout 120s ./boink_demo
+            sha256sum boink_demo > SHA256SUMS
+          )
+          tar -C dist -czf dist/lemma-boink-demo-linux-x86_64.tar.gz lemma-demo
+      - name: Upload downloadable demo archive
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lemma-boink-demo-linux-x86_64
+          path: dist/lemma-boink-demo-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
