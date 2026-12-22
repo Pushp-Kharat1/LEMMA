@@ -24,8 +24,8 @@ description = "Logical Engine for Multi-domain Mathematical Analysis"
 # Core
 num-rational = "0.4"
 num-traits = "0.2"
-string-interner = "0.15"
-thiserror = "1.0"
+string-interner = "0.20"
+thiserror = "2.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
