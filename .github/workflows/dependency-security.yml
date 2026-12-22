@@ -1,0 +1,44 @@
+name: Dependency security
+
+on:
+  push:
+    branches: [main, "chore/dependency-security"]
+    paths:
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - ".github/workflows/dependency-security.yml"
+  pull_request:
+    paths:
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - ".github/workflows/dependency-security.yml"
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rustsec:
+    # LEMMA intentionally ignores its lockfile; resolving dependencies may execute
+    # project-controlled Cargo configuration, so do not do that on fork PRs.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install RustSec audit
+        working-directory: ${{ runner.temp }}
+        run: |
+          rustup update stable
+          cargo +stable install cargo-audit --version 0.22.2 --locked
+      - name: Resolve lockfile for audit if absent
+        run: |
+          if [ ! -f Cargo.lock ]; then
+            cargo +stable generate-lockfile
+          fi
+      - name: Audit resolved Rust dependencies
+        run: cargo +stable audit
