@@ -14,4 +14,4 @@ proc-macro = true
 proc-macro2 = "1.0"
 quote = "1.0"
 mm-core = { path = "../mm-core" }
-syn = "2.0.112"
+syn = "3.0.10"
